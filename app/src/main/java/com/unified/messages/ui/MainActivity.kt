@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.ImageButton
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -14,7 +16,6 @@ import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.unified.messages.R
 import com.unified.messages.adapter.ConversationAdapter
 import com.unified.messages.model.Conversation
@@ -25,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recyclerView: RecyclerView
     private lateinit var adapter: ConversationAdapter
     private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var tvSubtitle: TextView
 
     private val SMS_PERMISSIONS = arrayOf(
         Manifest.permission.READ_SMS,
@@ -34,38 +36,45 @@ class MainActivity : AppCompatActivity() {
     )
     private val PERM_REQUEST = 101
 
+    private val dataListener: () -> Unit = {
+        runOnUiThread { refreshUI() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         recyclerView = findViewById(R.id.recyclerConversations)
         swipeRefresh = findViewById(R.id.swipeRefresh)
+        tvSubtitle = findViewById(R.id.tvSubtitle)
 
-        adapter = ConversationAdapter(emptyList()) { conv ->
-            openConversation(conv)
-        }
+        adapter = ConversationAdapter(emptyList()) { conv -> openConversation(conv) }
         recyclerView.layoutManager = LinearLayoutManager(this)
-        recyclerView.addItemDecoration(DividerItemDecoration(this, DividerItemDecoration.VERTICAL))
+        val divider = DividerItemDecoration(this, DividerItemDecoration.VERTICAL)
+        recyclerView.addItemDecoration(divider)
         recyclerView.adapter = adapter
 
-        swipeRefresh.setOnRefreshListener {
-            loadData()
-        }
+        swipeRefresh.setColorSchemeColors(
+            ContextCompat.getColor(this, R.color.colorPrimary),
+            ContextCompat.getColor(this, R.color.colorAccent)
+        )
+        swipeRefresh.setOnRefreshListener { loadData() }
 
-        // FAB pour voir les instructions d'accès aux notifications
-        findViewById<FloatingActionButton>(R.id.fabSettings).setOnClickListener {
+        findViewById<ImageButton>(R.id.fabSettings).setOnClickListener {
             showNotificationPermissionDialog()
         }
 
-        // Observer les changements du repository
-        MessageRepository.addListener {
-            runOnUiThread {
-                adapter.updateData(MessageRepository.getConversations())
-                swipeRefresh.isRefreshing = false
-            }
-        }
+        MessageRepository.addListener(dataListener)
 
         checkAndRequestPermissions()
+    }
+
+    private fun refreshUI() {
+        val convs = MessageRepository.getConversations()
+        adapter.updateData(convs)
+        swipeRefresh.isRefreshing = false
+        val total = convs.sumOf { it.unreadCount }
+        tvSubtitle.text = if (total > 0) "$total non lu(s)" else "${convs.size} conversation(s)"
     }
 
     private fun checkAndRequestPermissions() {
@@ -77,8 +86,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             loadData()
         }
-
-        // Vérifier accès notifications
         if (!isNotificationListenerEnabled()) {
             showNotificationPermissionDialog()
         }
@@ -86,30 +93,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadData() {
         swipeRefresh.isRefreshing = true
-        Thread {
-            MessageRepository.loadSms(this)
-        }.start()
+        tvSubtitle.text = "Chargement..."
+        Thread { MessageRepository.loadSms(this) }.start()
     }
 
     private fun isNotificationListenerEnabled(): Boolean {
-        val flat = Settings.Secure.getString(
-            contentResolver,
-            "enabled_notification_listeners"
-        )
+        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
         return flat?.contains(packageName) == true
     }
 
     private fun showNotificationPermissionDialog() {
         AlertDialog.Builder(this)
-            .setTitle("📬 Accès aux notifications")
+            .setTitle("🌿 Accès aux notifications")
             .setMessage(
-                "Pour recevoir les messages WhatsApp, Messenger et Instagram ici, " +
-                "vous devez autoriser l'accès aux notifications.\n\n" +
+                "Pour recevoir WhatsApp, Messenger et Instagram ici, " +
+                "activez l'accès aux notifications.\n\n" +
                 "1. Appuyez sur 'Autoriser'\n" +
                 "2. Trouvez 'Messages Unifiés'\n" +
                 "3. Activez le commutateur\n\n" +
-                "⚠️ Les réponses aux apps tierces (WA, Insta...) se font via un lien " +
-                "qui ouvre l'app directement."
+                "Vous recevrez ensuite des notifications dans cette app."
             )
             .setPositiveButton("Autoriser") { _, _ ->
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -125,29 +127,25 @@ class MainActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERM_REQUEST) {
-            val allGranted = grantResults.all { it == PackageManager.PERMISSION_GRANTED }
-            if (allGranted) {
+            if (grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
                 loadData()
             } else {
-                Toast.makeText(this, "Permissions SMS requises pour lire vos messages", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Permissions SMS requises", Toast.LENGTH_LONG).show()
+                tvSubtitle.text = "Permissions manquantes"
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        adapter.updateData(MessageRepository.getConversations())
+        refreshUI()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        MessageRepository.removeListener { }
+        MessageRepository.removeListener(dataListener)
     }
 }

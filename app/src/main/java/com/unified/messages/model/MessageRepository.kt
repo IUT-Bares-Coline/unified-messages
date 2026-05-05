@@ -16,10 +16,11 @@ object MessageRepository {
     fun removeListener(l: () -> Unit) { listeners.remove(l) }
     private fun notifyChanged() { listeners.forEach { it() } }
 
-    // ──────────────────────────────────────────
-    // SMS
-    // ──────────────────────────────────────────
     fun loadSms(context: Context) {
+        // Supprimer les anciennes conversations SMS pour éviter les doublons
+        val smsKeys = conversations.keys.filter { it.startsWith("sms_") }
+        smsKeys.forEach { conversations.remove(it) }
+
         val uri = Telephony.Sms.CONTENT_URI
         val projection = arrayOf(
             Telephony.Sms._ID,
@@ -30,7 +31,7 @@ object MessageRepository {
             Telephony.Sms.TYPE
         )
         val cursor: Cursor? = context.contentResolver.query(
-            uri, projection, null, null, "${Telephony.Sms.DATE} DESC"
+            uri, projection, null, null, "${Telephony.Sms.DATE} ASC"
         )
         cursor?.use {
             val idCol = it.getColumnIndex(Telephony.Sms._ID)
@@ -38,26 +39,29 @@ object MessageRepository {
             val bodyCol = it.getColumnIndex(Telephony.Sms.BODY)
             val dateCol = it.getColumnIndex(Telephony.Sms.DATE)
             val readCol = it.getColumnIndex(Telephony.Sms.READ)
+            val typeCol = it.getColumnIndex(Telephony.Sms.TYPE)
 
             while (it.moveToNext()) {
                 val address = it.getString(addrCol) ?: continue
                 val body = it.getString(bodyCol) ?: ""
                 val date = it.getLong(dateCol)
                 val read = it.getInt(readCol) == 1
+                val type = it.getInt(typeCol)
                 val msgId = it.getString(idCol)
 
                 val contactName = getContactName(context, address) ?: address
-                val convId = "sms_$address"
+                val convId = "sms_${address.replace(Regex("[^0-9+]"), "")}"
 
                 val message = Message(
                     id = "sms_$msgId",
                     source = MessageSource.SMS,
-                    sender = contactName,
+                    sender = if (type == Telephony.Sms.MESSAGE_TYPE_SENT) "Moi" else contactName,
                     senderNumber = address,
                     content = body,
                     timestamp = date,
                     isRead = read,
-                    conversationId = convId
+                    conversationId = convId,
+                    isSent = type == Telephony.Sms.MESSAGE_TYPE_SENT
                 )
 
                 val conv = conversations.getOrPut(convId) {
@@ -70,28 +74,25 @@ object MessageRepository {
                         lastTimestamp = date
                     )
                 }
-                if (!conv.messages.any { m -> m.id == message.id }) {
-                    conv.messages.add(message)
+                conv.messages.add(message)
+
+                // Mettre à jour lastMessage avec le plus récent
+                if (date >= conv.lastTimestamp) {
+                    conversations[convId] = conv.copy(
+                        lastMessage = body,
+                        lastTimestamp = date,
+                        unreadCount = if (!read && type != Telephony.Sms.MESSAGE_TYPE_SENT)
+                            conv.unreadCount + 1 else conv.unreadCount
+                    ).also { newConv -> newConv.messages.addAll(conv.messages) }
                 }
             }
-        }
-        // Trier les messages de chaque conversation
-        conversations.values.forEach { conv ->
-            conv.messages.sortBy { it.timestamp }
         }
         notifyChanged()
     }
 
-    // ──────────────────────────────────────────
-    // Notification reçue (WhatsApp, Messenger, Instagram, etc.)
-    // ──────────────────────────────────────────
-    fun addNotificationMessage(
-        packageName: String,
-        sender: String,
-        content: String,
-        timestamp: Long
-    ) {
+    fun addNotificationMessage(packageName: String, sender: String, content: String, timestamp: Long) {
         val source = when {
+            packageName == "sms" -> MessageSource.SMS
             packageName.contains("whatsapp", true) -> MessageSource.WHATSAPP
             packageName.contains("messenger", true) ||
             packageName.contains("com.facebook.orca", true) -> MessageSource.MESSENGER
@@ -99,7 +100,7 @@ object MessageRepository {
             else -> MessageSource.OTHER
         }
 
-        val convId = "${packageName}_$sender"
+        val convId = "${packageName}_${sender.replace(" ", "_")}"
         val message = Message(
             id = UUID.randomUUID().toString(),
             source = source,
@@ -110,36 +111,28 @@ object MessageRepository {
             conversationId = convId
         )
 
-        val conv = conversations.getOrPut(convId) {
-            Conversation(
-                id = convId,
-                source = source,
-                contactName = sender,
-                packageName = packageName,
-                lastMessage = content,
-                lastTimestamp = timestamp
-            )
-        }
-        // Éviter les doublons sur contenu+timestamp proches
-        val isDuplicate = conv.messages.any { m ->
-            m.content == content && Math.abs(m.timestamp - timestamp) < 2000
-        }
+        val existing = conversations[convId]
+        val isDuplicate = existing?.messages?.any { m ->
+            m.content == content && Math.abs(m.timestamp - timestamp) < 3000
+        } == true
+
         if (!isDuplicate) {
-            conv.messages.add(message)
-            // Mettre à jour lastMessage
+            val conv = existing ?: Conversation(
+                id = convId, source = source, contactName = sender,
+                packageName = packageName, lastMessage = content, lastTimestamp = timestamp
+            )
             val updated = conv.copy(
                 lastMessage = content,
                 lastTimestamp = timestamp,
                 unreadCount = conv.unreadCount + 1
             )
-            conversations[convId] = updated.also { it.messages.addAll(conv.messages) }
+            conversations[convId] = updated
+            updated.messages.addAll(conv.messages)
+            updated.messages.add(message)
         }
         notifyChanged()
     }
 
-    // ──────────────────────────────────────────
-    // Accès données
-    // ──────────────────────────────────────────
     fun getConversations(): List<Conversation> =
         conversations.values.sortedByDescending { it.lastTimestamp }
 
@@ -152,21 +145,15 @@ object MessageRepository {
         notifyChanged()
     }
 
-    // ──────────────────────────────────────────
-    // Utilitaire contacts
-    // ──────────────────────────────────────────
     private fun getContactName(context: Context, phoneNumber: String): String? {
-        val uri = Uri.withAppendedPath(
-            ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-            Uri.encode(phoneNumber)
-        )
-        val cursor = context.contentResolver.query(
-            uri,
-            arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
-            null, null, null
-        )
-        return cursor?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        }
+        return try {
+            val uri = Uri.withAppendedPath(
+                ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                Uri.encode(phoneNumber)
+            )
+            context.contentResolver.query(
+                uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null
+            )?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } catch (e: Exception) { null }
     }
 }

@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#5C6BC0</color>
-    <color name="colorPrimaryDark">#3949AB</color>
-    <color name="colorAccent">#FF7043</color>
+    <color name="colorPrimary">#2D6A4F</color>
+    <color name="colorPrimaryDark">#1B4332</color>
+    <color name="colorPrimaryLight">#52B788</color>
+    <color name="colorAccent">#40916C</color>
+    <color name="colorBrown">#6B4226</color>
+    <color name="colorSand">#D4A574</color>
+    <color name="colorBlueNature">#2D6E7E</color>
+    <color name="colorBackground">#F0F4F0</color>
+    <color name="colorSurface">#FFFFFF</color>
+    <color name="colorTextPrimary">#1B2E1B</color>
+    <color name="colorTextSecondary">#5A7A5A</color>
     <color name="colorWhatsApp">#25D366</color>
-    <color name="colorMessenger">#0084FF</color>
-    <color name="colorInstagram">#E1306C</color>
-    <color name="colorSms">#4CAF50</color>
+    <color name="colorMessenger">#2D6E7E</color>
+    <color name="colorInstagram">#8B5E3C</color>
+    <color name="colorSms">#40916C</color>
+    <color name="colorOther">#74A57F</color>
 </resources>

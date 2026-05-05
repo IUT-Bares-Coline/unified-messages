@@ -34,20 +34,18 @@ class ConversationAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val conv = conversations[position]
 
-        // Avatar : initiales
         val initials = conv.contactName.split(" ")
             .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-            .take(2)
-            .joinToString("")
+            .take(2).joinToString("")
         holder.tvAvatar.text = initials.ifEmpty { "?" }
 
-        // Source emoji + couleur de fond
+        // Couleurs nature par source
         val (sourceEmoji, bgColor) = when (conv.source) {
-            MessageSource.SMS -> Pair("💬", 0xFF4CAF50.toInt())
-            MessageSource.WHATSAPP -> Pair("", 0xFF25D366.toInt())
-            MessageSource.MESSENGER -> Pair("", 0xFF0084FF.toInt())
-            MessageSource.INSTAGRAM -> Pair("", 0xFFE1306C.toInt())
-            MessageSource.OTHER -> Pair("📩", 0xFF9E9E9E.toInt())
+            MessageSource.SMS ->       Pair("💬", 0xFF40916C.toInt())
+            MessageSource.WHATSAPP ->  Pair("💚", 0xFF25D366.toInt())
+            MessageSource.MESSENGER -> Pair("💙", 0xFF2D6E7E.toInt())
+            MessageSource.INSTAGRAM -> Pair("🤎", 0xFF8B5E3C.toInt())
+            MessageSource.OTHER ->     Pair("📩", 0xFF74A57F.toInt())
         }
         holder.tvSource.text = sourceEmoji
         holder.tvAvatar.setBackgroundColor(bgColor)
@@ -59,8 +57,10 @@ class ConversationAdapter(
         if (conv.unreadCount > 0) {
             holder.tvUnread.visibility = View.VISIBLE
             holder.tvUnread.text = if (conv.unreadCount > 99) "99+" else conv.unreadCount.toString()
+            holder.tvName.alpha = 1f
         } else {
             holder.tvUnread.visibility = View.GONE
+            holder.tvName.alpha = 0.8f
         }
 
         holder.itemView.setOnClickListener { onClick(conv) }

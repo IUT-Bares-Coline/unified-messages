@@ -10,9 +10,8 @@ import com.unified.messages.model.Message
 import java.text.SimpleDateFormat
 import java.util.*
 
-class MessageAdapter(
-    private var messages: List<Message>
-) : RecyclerView.Adapter<MessageAdapter.ViewHolder>() {
+class MessageAdapter(private var messages: List<Message>) :
+    RecyclerView.Adapter<MessageAdapter.ViewHolder>() {
 
     companion object {
         private const val VIEW_RECEIVED = 0
@@ -24,20 +23,13 @@ class MessageAdapter(
         val tvTime: TextView? = view.findViewById(R.id.tvMessageTime)
     }
 
-    override fun getItemViewType(position: Int): Int {
-        // Heuristique : les messages "envoyés" viennent du type SMS TYPE_SENT
-        // Pour les notifications, on ne peut pas savoir → tout est reçu
-        return VIEW_RECEIVED
-    }
+    override fun getItemViewType(position: Int) =
+        if (messages[position].isSent) VIEW_SENT else VIEW_RECEIVED
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val layoutId = if (viewType == VIEW_SENT)
-            R.layout.item_message_sent
-        else
-            R.layout.item_message_received
-
-        val view = LayoutInflater.from(parent.context).inflate(layoutId, parent, false)
-        return ViewHolder(view)
+        val layoutId = if (viewType == VIEW_SENT) R.layout.item_message_sent
+                       else R.layout.item_message_received
+        return ViewHolder(LayoutInflater.from(parent.context).inflate(layoutId, parent, false))
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {

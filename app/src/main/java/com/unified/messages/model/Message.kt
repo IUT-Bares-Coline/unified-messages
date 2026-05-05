@@ -2,21 +2,20 @@ package com.unified.messages.model
 
 import java.io.Serializable
 
-enum class MessageSource {
-    SMS, WHATSAPP, MESSENGER, INSTAGRAM, OTHER
-}
+enum class MessageSource { SMS, WHATSAPP, MESSENGER, INSTAGRAM, OTHER }
 
 data class Message(
     val id: String,
     val source: MessageSource,
     val sender: String,
-    val senderNumber: String? = null,   // pour SMS
-    val packageName: String? = null,    // pour notifications
+    val senderNumber: String? = null,
+    val packageName: String? = null,
     val content: String,
     val timestamp: Long,
     val isRead: Boolean = false,
     val conversationId: String,
-    val avatar: String? = null          // initiales ou emoji
+    val avatar: String? = null,
+    val isSent: Boolean = false
 ) : Serializable
 
 data class Conversation(
